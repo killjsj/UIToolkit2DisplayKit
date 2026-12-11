@@ -44,7 +44,7 @@ public class UxmlToCodeWindow : EditorWindow
         public bool CustomCodeIncludeCanvas = true;
         public List<string> ElementNames = new List<string>();   // 新增：收集所有 .BaseElement.name 的值
 
-        public ParseContext(int startID, bool alwaysAppendId, bool writePath, StringBuilder log, string beforeCode, string afterCode, bool customCodeIncludeCanvas,bool IgnoreText)
+        public ParseContext(int startID, bool alwaysAppendId, bool writePath, StringBuilder log, string beforeCode, string afterCode, bool customCodeIncludeCanvas, bool IgnoreText)
         {
             this.startID = startID;
             CurrentID = startID - 1;
@@ -291,36 +291,10 @@ public class UxmlToCodeWindow : EditorWindow
         var parser = new UxmlParser(context, template, parent);
         parser.Parse(reader, varname);
         Node firstRealNode = parser.Nodes.FirstOrDefault(n => n.type != NodeType.Message);
-        var delayedNodes = new List<Node>();
         foreach (var item in parser.Nodes)
         {
-            if (item.type != NodeType.Message)
-            {
-                while (delayedNodes.Count > 0 && !IsAncestorOf(delayedNodes[delayedNodes.Count - 1], item))
-                {
-                    var delayedNode = delayedNodes[delayedNodes.Count - 1];
-                    codesb.AppendLine(new string('\t', Math.Max(0, delayedNode.GetDepth() + delayedNodes.Count - 1)) + "});");
-                    delayedNodes.RemoveAt(delayedNodes.Count - 1);
-                }
-            }
-
-            int delayedAncestors = 0;
-            for (var ancestor = item.parent; ancestor != null; ancestor = ancestor.parent)
-            {
-                if (ancestor.type == NodeType.VisualElement || ancestor.type == NodeType.Label)
-                    delayedAncestors++;
-            }
-            var indentLevel = Math.Max(item.GetDepth() + delayedAncestors, baseIndent);
-            var i = item.ToCode(codesb, ref context, Math.Max(0, indentLevel));
+            var i = item.ToCode(codesb, ref context, baseIndent);
             context.ErrorCount += i;
-            if (item.type == NodeType.VisualElement || item.type == NodeType.Label)
-                delayedNodes.Add(item);
-        }
-        while (delayedNodes.Count > 0)
-        {
-            var delayedNode = delayedNodes[delayedNodes.Count - 1];
-            codesb.AppendLine(new string('\t', Math.Max(0, delayedNode.GetDepth() + delayedNodes.Count - 1)) + "});");
-            delayedNodes.RemoveAt(delayedNodes.Count - 1);
         }
         codesb.Replace("new Color(1f, 0f, 0f, 1f)", "Color.red");
         codesb.Replace("new Color(0f, 0f, 0f, 1f)", "Color.black");
@@ -330,16 +304,6 @@ public class UxmlToCodeWindow : EditorWindow
         codesb.Replace("new Color(0f, 1f, 1f, 1f)", "Color.cyan");
         codesb.Replace("new Color(1f, 1f, 1f, 1f)", "Color.white");
         return context.ErrorCount;
-    }
-
-    private static bool IsAncestorOf(Node ancestor, Node node)
-    {
-        for (var current = node.parent; current != null; current = current.parent)
-        {
-            if (current == ancestor)
-                return true;
-        }
-        return false;
     }
 
     class UxmlParser
@@ -489,7 +453,7 @@ public class UxmlToCodeWindow : EditorWindow
                                     hasName = true;
                                     break;
                                 case "text":
-                                    if(!_context.IgnoreText)
+                                    if (!_context.IgnoreText)
                                         n.text = attr.Value;
                                     break;
                                 case "style":
@@ -688,8 +652,7 @@ public class UxmlToCodeWindow : EditorWindow
         public void SetVarName(string value) => var_name = value;
         public int ToCode(StringBuilder sb, ref ParseContext context, int indentLevel = -1)
         {
-            if (indentLevel < 0)
-                indentLevel = GetDepth();
+            indentLevel = GetDepth();
 
             int errors = 0;
             var varName = GetVarName();
@@ -726,9 +689,7 @@ public class UxmlToCodeWindow : EditorWindow
                 case NodeType.VisualElement:
                     sb.AppendLine(prefix + $"// start define of {varName}");
                     sb.AppendLine(prefix + $"DisplayElement {varName} = {parent.GetVarName()}.AddElement();");
-                    sb.AppendLine(prefix + "Timing.CallDelayed(Timing.WaitForOneFrame, () =>");
-                    sb.AppendLine(prefix + "{");
-                    prefix = Indent(indentLevel + 1);
+                    sb.AppendLine(prefix + $"{varName}.Base = new VisualElement();");
                     sb.AppendLine(prefix + $"{varName}.BaseElement.name = \"{GetName()}\";");
                     context.ElementNames.Add(GetName());   // 记录元素名称
                     break;
@@ -736,9 +697,7 @@ public class UxmlToCodeWindow : EditorWindow
                     sb.AppendLine(prefix + $"// start define of {varName}");
                     if (!string.IsNullOrEmpty(text)) text = text.Replace("\n", "\\n");
                     sb.AppendLine(prefix + $"DisplayText {varName} = {parent.GetVarName()}.AddText(\"{text}\");");
-                    sb.AppendLine(prefix + "Timing.CallDelayed(Timing.WaitForOneFrame, () =>");
-                    sb.AppendLine(prefix + "{");
-                    prefix = Indent(indentLevel + 1);
+                    sb.AppendLine(prefix + $"{varName}.Base = new VisualElement();");
                     sb.AppendLine(prefix + $"{varName}.BaseElement.name = \"{GetName()}\";");
                     context.ElementNames.Add(GetName());   // 记录元素名称
                     break;
